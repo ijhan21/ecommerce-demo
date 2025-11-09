@@ -12,10 +12,16 @@ import os
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env file
-load_dotenv(BASE_DIR / '.env.development')  # Default to development
+ENV_FILE = os.getenv('ENV_FILE', '.env.development')
+load_dotenv(BASE_DIR / ENV_FILE)
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-change-this-in-production')
+SECRET_KEY = os.getenv('SECRET_KEY')
+if not SECRET_KEY:
+    if os.getenv('ENV_FILE') == '.env.production' or not DEBUG:
+        raise ValueError("SECRET_KEY environment variable must be set in production")
+    # Development fallback
+    SECRET_KEY = 'django-insecure-development-key-only'
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
@@ -180,6 +186,16 @@ REST_FRAMEWORK = {
         'rest_framework.parsers.FormParser',
     ],
     'EXCEPTION_HANDLER': 'rest_framework.views.exception_handler',
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/hour',
+        'user': '1000/hour',
+        'auth': '5/hour',  # For login/register endpoints
+        'order': '10/hour',  # For order creation
+    },
 }
 
 # Add BrowsableAPIRenderer in development

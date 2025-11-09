@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.views import APIView
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import get_user_model
 from .serializers import (
@@ -13,6 +14,11 @@ from .serializers import (
 )
 
 User = get_user_model()
+
+
+class AuthRateThrottle(AnonRateThrottle):
+    """인증 관련 엔드포인트 Rate Throttle"""
+    rate = 'auth'
 
 
 class UserViewSet(viewsets.ModelViewSet):
@@ -30,6 +36,13 @@ class UserViewSet(viewsets.ModelViewSet):
             # 사용자 목록 조회, 수정, 삭제는 관리자만 가능 (IsAdminUser는 IsAuthenticated 포함)
             return [IsAdminUser()]
         return [IsAuthenticated()]
+
+    def get_throttles(self):
+        """액션별 Throttle 설정"""
+        if self.action == 'create':
+            # 회원가입은 엄격한 rate limiting
+            return [AuthRateThrottle()]
+        return super().get_throttles()
 
     def get_serializer_class(self):
         """액션별 Serializer 선택"""

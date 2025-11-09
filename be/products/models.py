@@ -1,6 +1,14 @@
 from django.db import models
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, FileExtensionValidator
+from django.core.exceptions import ValidationError
 from slugify import slugify
+from config.constants import MAX_IMAGE_SIZE_MB, ALLOWED_IMAGE_EXTENSIONS
+
+
+def validate_image_size(image):
+    """이미지 파일 크기 검증"""
+    if image.size > MAX_IMAGE_SIZE_MB * 1024 * 1024:
+        raise ValidationError(f'이미지 파일 크기는 {MAX_IMAGE_SIZE_MB}MB를 초과할 수 없습니다.')
 
 
 class Category(models.Model):
@@ -31,7 +39,14 @@ class Category(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name, allow_unicode=True)
+            base_slug = slugify(self.name, allow_unicode=True)
+            slug = base_slug
+            counter = 1
+            # 고유한 slug 생성
+            while Category.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f"{base_slug}-{counter}"
+                counter += 1
+            self.slug = slug
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -76,7 +91,18 @@ class Product(models.Model):
         upload_to='products/%Y/%m/%d/',
         blank=True,
         null=True,
+        validators=[
+            FileExtensionValidator(allowed_extensions=ALLOWED_IMAGE_EXTENSIONS),
+            validate_image_size,
+        ],
         verbose_name='메인 이미지'
+    )
+
+    # 재고 관리
+    stock = models.PositiveIntegerField(
+        default=0,
+        validators=[MinValueValidator(0)],
+        verbose_name='재고 수량'
     )
 
     # 상품 상태
@@ -102,7 +128,14 @@ class Product(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name, allow_unicode=True)
+            base_slug = slugify(self.name, allow_unicode=True)
+            slug = base_slug
+            counter = 1
+            # 고유한 slug 생성
+            while Product.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f"{base_slug}-{counter}"
+                counter += 1
+            self.slug = slug
         super().save(*args, **kwargs)
 
     @property
@@ -117,6 +150,15 @@ class Product(models.Model):
             return int((1 - self.discount_price / self.price) * 100)
         return 0
 
+    @property
+    def is_in_stock(self):
+        """재고 있는지 확인"""
+        return self.stock > 0
+
+    def has_sufficient_stock(self, quantity):
+        """충분한 재고가 있는지 확인"""
+        return self.stock >= quantity
+
     def __str__(self):
         return self.name
 
@@ -130,7 +172,14 @@ class ProductImage(models.Model):
         related_name='images',
         verbose_name='상품'
     )
-    image = models.ImageField(upload_to='products/%Y/%m/%d/', verbose_name='이미지')
+    image = models.ImageField(
+        upload_to='products/%Y/%m/%d/',
+        validators=[
+            FileExtensionValidator(allowed_extensions=ALLOWED_IMAGE_EXTENSIONS),
+            validate_image_size,
+        ],
+        verbose_name='이미지'
+    )
     order = models.PositiveIntegerField(default=0, verbose_name='정렬순서')
 
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='등록일')

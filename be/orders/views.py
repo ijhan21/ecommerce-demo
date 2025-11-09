@@ -2,8 +2,10 @@ from rest_framework import viewsets, status, serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.throttling import UserRateThrottle
 from django.shortcuts import get_object_or_404
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from .models import Order, OrderItem
 from .serializers import (
@@ -12,6 +14,12 @@ from .serializers import (
     OrderCreateSerializer,
 )
 from cart.models import Cart
+from config.constants import PRICE_CHANGE_THRESHOLD_PERCENT
+
+
+class OrderCreateThrottle(UserRateThrottle):
+    """주문 생성 Rate Throttle"""
+    rate = 'order'
 
 
 class OrderViewSet(viewsets.ReadOnlyModelViewSet):
@@ -38,7 +46,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
             return OrderDetailSerializer
         return OrderListSerializer
 
-    @action(detail=False, methods=['post'])
+    @action(detail=False, methods=['post'], throttle_classes=[OrderCreateThrottle])
     @transaction.atomic
     def create_from_cart(self, request):
         """장바구니에서 주문 생성"""
@@ -90,12 +98,18 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
                     'detail': f'상품 "{cart_item.product.name}"을(를) 더 이상 구매할 수 없습니다.'
                 })
 
+            # 재고 확인
+            if not cart_item.product.has_sufficient_stock(cart_item.quantity):
+                raise serializers.ValidationError({
+                    'detail': f'상품 "{cart_item.product.name}"의 재고가 부족합니다. (현재 재고: {cart_item.product.stock}개)'
+                })
+
             # 현재 상품 가격 확인 (가격 조작 방지)
             current_price = cart_item.product.get_price
 
-            # 가격 변동 체크 (10% 이상 차이나면 경고)
+            # 가격 변동 체크
             price_diff_percent = abs(current_price - cart_item.price) / cart_item.price * 100 if cart_item.price > 0 else 0
-            if price_diff_percent > 10:
+            if price_diff_percent > PRICE_CHANGE_THRESHOLD_PERCENT:
                 raise serializers.ValidationError({
                     'detail': f'상품 "{cart_item.product.name}"의 가격이 변경되었습니다. 장바구니를 다시 확인해주세요.'
                 })
@@ -113,6 +127,13 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 
         # 주문 아이템 일괄 생성
         OrderItem.objects.bulk_create(order_items)
+
+        # 재고 감소 (F() 표현식으로 race condition 방지)
+        from products.models import Product
+        for cart_item in cart_items:
+            Product.objects.filter(id=cart_item.product.id).update(
+                stock=F('stock') - cart_item.quantity
+            )
 
         # 주문 총액 업데이트 (재계산된 가격으로)
         order.total_price = recalculated_total
@@ -178,6 +199,13 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
             return Response(
                 {'detail': '이미 취소된 주문입니다.'},
                 status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # 재고 복원 (주문 취소 시)
+        from products.models import Product
+        for order_item in order.items.all():
+            Product.objects.filter(id=order_item.product.id).update(
+                stock=F('stock') + order_item.quantity
             )
 
         # 주문 취소

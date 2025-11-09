@@ -48,6 +48,7 @@ class ProductListSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
     discount_percentage = serializers.ReadOnlyField()
     get_price = serializers.ReadOnlyField()
+    is_in_stock = serializers.ReadOnlyField()
 
     class Meta:
         model = Product
@@ -62,6 +63,8 @@ class ProductListSerializer(serializers.ModelSerializer):
             'get_price',
             'discount_percentage',
             'image',
+            'stock',
+            'is_in_stock',
             'is_featured',
             'view_count',
             'created_at',
@@ -77,6 +80,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     images = ProductImageSerializer(many=True, read_only=True)
     discount_percentage = serializers.ReadOnlyField()
     get_price = serializers.ReadOnlyField()
+    is_in_stock = serializers.ReadOnlyField()
 
     class Meta:
         model = Product
@@ -94,6 +98,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             'discount_percentage',
             'image',
             'images',
+            'stock',
+            'is_in_stock',
             'is_active',
             'is_featured',
             'view_count',
@@ -116,6 +122,7 @@ class ProductCreateUpdateSerializer(serializers.ModelSerializer):
             'price',
             'discount_price',
             'image',
+            'stock',
             'is_active',
             'is_featured',
         ]
