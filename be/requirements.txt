@@ -1,0 +1,28 @@
+# Django and DRF
+Django==5.0.1
+djangorestframework==3.14.0
+django-cors-headers==4.3.1
+
+# JWT Authentication
+djangorestframework-simplejwt==5.3.1
+
+# Database
+psycopg2-binary==2.9.9
+
+# Image handling
+Pillow==10.2.0
+
+# API Documentation
+drf-spectacular==0.27.0
+
+# Environment variables
+python-dotenv==1.0.0
+
+# Utilities
+python-slugify==8.0.1
+
+# WSGI Server for production
+gunicorn==21.2.0
+
+# Django filters
+django-filter==23.5
